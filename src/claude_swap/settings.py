@@ -2,7 +2,7 @@
 
 One versioned JSON file for user-tunable claude-swap preferences, written
 atomically with the backup dir's 0600/0700 modes. v1 carries the
-``autoswitch``, ``claude``, ``ui``, ``run``, ``updates`` and ``usage`` sections; other sections can
+``autoswitch``, ``claude``, ``ui``, ``run``, ``updates``, ``usage`` and ``profiles`` sections; other sections can
 be added additively.
 Unknown keys (future fields, other tools' experiments) survive a round trip.
 One key reaches outside the backup root: ``claude.disableAccountDialog`` is
@@ -163,6 +163,20 @@ class ClaudeSettings:
     disable_account_dialog: bool = False
 
 
+@dataclass(frozen=True)
+class ProfileSettings:
+    """Claude Code profiles that share this backup root (``profiles`` section).
+
+    ``peers``: comma-separated config homes (``~/.claude`` and any
+    ``CLAUDE_CONFIG_DIR`` in use), for people who keep several profiles open
+    at once on different accounts. Every listed profile other than the active
+    one is a peer, and an account a peer is logged in as is never a switch
+    target (see ``claude_swap.peers``). Unset: no peers.
+    """
+
+    peers: str | None = None
+
+
 _SECTION_DEFAULT_SOURCES = {
     "autoswitch": AutoSwitchSettings,
     "claude": ClaudeSettings,
@@ -170,6 +184,7 @@ _SECTION_DEFAULT_SOURCES = {
     "run": RunSettings,
     "updates": UpdateSettings,
     "usage": UsageSettings,
+    "profiles": ProfileSettings,
 }
 
 
@@ -273,6 +288,10 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         SettingSpec(
             "usage", "requestLog", "request_log", "bool",
             help="Log one line per usage request (slot, token tag, request id, cf-ray) to trace a 429 (opt-in)",
+        ),
+        SettingSpec(
+            "profiles", "peers", "peers", "string",
+            help="Config homes open at the same time (e.g. ~/.claude,~/.claude-2); an account live in another one is never a switch target",
         ),
     )
 }
@@ -744,6 +763,23 @@ def load_usage_settings(backup_root: Path) -> UsageSettings:
     return UsageSettings(**values)
 
 
+def load_profile_settings(backup_root: Path) -> ProfileSettings:
+    """Load the profiles section; missing/corrupt file or a non-string → default."""
+    section = _read_raw(settings_path(backup_root)).get("profiles")
+    if not isinstance(section, dict):
+        return ProfileSettings()
+    peers = section.get("peers")
+    if peers is None:
+        return ProfileSettings()
+    if not isinstance(peers, str) or not peers.strip():
+        _logger.warning(
+            "settings.json: profiles.peers %r is not a list of paths; ignoring it",
+            peers,
+        )
+        return ProfileSettings()
+    return ProfileSettings(peers=peers.strip())
+
+
 def save_settings(backup_root: Path, settings: AutoSwitchSettings) -> None:
     """Write the autoswitch section, preserving unknown keys and sections."""
     path = settings_write_path(backup_root)
@@ -917,6 +953,7 @@ def effective_settings(backup_root: Path) -> list[tuple[SettingSpec, object, boo
         "run": load_run_settings(backup_root),
         "updates": load_update_settings(backup_root),
         "usage": load_usage_settings(backup_root),
+        "profiles": load_profile_settings(backup_root),
     }
     rows = []
     for spec in SETTING_SPECS.values():

@@ -2422,7 +2422,27 @@ class ClaudeAccountSwitcher:
             for num in data.get("sequence", [])
             if self._account_is_switchable(str(num))
             and not self._disabled_from_data(data, str(num))
+            and self._peer_holding_slot(str(num), data) is None
         ]
+
+    def _peer_holding_slot(self, account_num: str, data: dict | None = None) -> Path | None:
+        """The peer profile logged in as this slot's account, or None.
+
+        See ``claude_swap.peers``: a slot live in another listed profile is
+        not a switch target here, since both profiles would then hold one
+        refresh token.
+        """
+        from claude_swap.peers import peer_holding
+
+        if data is None:
+            data = self._get_sequence_data() or {}
+        record = data.get("accounts", {}).get(str(account_num)) or {}
+        email = record.get("email", "")
+        if not email:
+            return None
+        return peer_holding(
+            self.backup_dir, email, record.get("organizationUuid", "") or ""
+        )
 
     @staticmethod
     def _disabled_from_data(data: dict, account_num: str) -> bool:
@@ -7475,6 +7495,7 @@ class ClaudeAccountSwitcher:
             if str(n) != str(current_num)
             and self._account_is_switchable(str(n))
             and not self._disabled_from_data(data, str(n))
+            and self._peer_holding_slot(str(n), data) is None
         ]
         if not others:
             return None, "none"
@@ -8179,9 +8200,16 @@ class ClaudeAccountSwitcher:
 
             target = str(preferred)
             target_disabled = self._disabled_from_data(data, target)
-            if target_disabled or not self._account_is_switchable(target):
+            target_peer = self._peer_holding_slot(target, data)
+            if (
+                target_disabled
+                or target_peer is not None
+                or not self._account_is_switchable(target)
+            ):
                 if target_disabled:
                     reason = console_reason = "(disabled)"
+                elif target_peer is not None:
+                    reason = console_reason = f"(live in {target_peer})"
                 else:
                     reason = "(no stored credentials/config)"
                     console_reason = (
@@ -8196,6 +8224,7 @@ class ClaudeAccountSwitcher:
                     (str(num) for num in sequence
                      if str(num) != target
                      and not self._disabled_from_data(data, str(num))
+                     and self._peer_holding_slot(str(num), data) is None
                      and self._account_is_switchable(str(num))),
                     None,
                 )
@@ -8402,6 +8431,13 @@ class ClaudeAccountSwitcher:
                     warnings.append(f"Skipped Account-{candidate} (disabled)")
                 else:
                     print(f"{accent('Skipping')} Account-{candidate} (disabled)")
+                continue
+            peer = self._peer_holding_slot(candidate, data)
+            if peer is not None:
+                if json_output:
+                    warnings.append(f"Skipped Account-{candidate} (live in {peer})")
+                else:
+                    print(f"{accent('Skipping')} Account-{candidate} (live in {peer})")
                 continue
             if not self._account_is_switchable(candidate):
                 if json_output:
@@ -9253,6 +9289,14 @@ class ClaudeAccountSwitcher:
         from claude_swap.session import scan_live_sessions
 
         self._refuse_session_shell()
+        peer = self._peer_holding_slot(target_account)
+        if peer is not None:
+            raise SwitchError(
+                f"Account-{target_account} is logged in in another profile "
+                f"({peer}). Switching here too would put one refresh token in "
+                f"both, and the first refresh would log the other out. Switch "
+                f"that profile away first, or remove it from profiles.peers."
+            )
         warnings_out: list[str] = []
         # Session-mode drift. Switching the default login to an account that
         # also has a live session profile puts the same refresh token in two

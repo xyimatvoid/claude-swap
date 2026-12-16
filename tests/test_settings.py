@@ -23,6 +23,7 @@ from claude_swap.settings import (
     UiSettings,
     UnrecognizedKey,
     UpdateSettings,
+    ProfileSettings,
     UsageSettings,
     _read_raw,
     account_dialog_disabled,
@@ -357,6 +358,7 @@ class TestSettingSpecs:
             "run": RunSettings(),
             "updates": UpdateSettings(),
             "usage": UsageSettings(),
+            "profiles": ProfileSettings(),
         }
         for spec in SETTING_SPECS.values():
             assert spec.default == getattr(sources[spec.section], spec.field)

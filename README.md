@@ -172,6 +172,8 @@ Sessions use your normal `~/.claude` setup (settings, CLAUDE.md, skills, MCP ser
 
 The exact rules (what is shared and how, Windows, tokens, what waits for a running session) are in [docs/session-mode.md](https://github.com/realiti4/claude-swap/blob/main/docs/session-mode.md).
 
+If you keep two profiles of your own open at once (say two editors, one started with `CLAUDE_CONFIG_DIR=~/.claude-2`), cswap switches whichever profile `CLAUDE_CONFIG_DIR` names. List them with `cswap config set profiles.peers ~/.claude,~/.claude-2` and an account that is logged in in one of them is never switched into the other, since both would then hold one refresh token.
+
 <details>
 <summary>Map accounts to directories — auto-pick per repo</summary>
 
@@ -337,6 +339,7 @@ cswap config set updates.check false      # no daily PyPI lookup for the "newer 
 cswap config set usage.headerProbe true   # opt in: setup-token usage via a 1-token request (see "add-token")
 cswap config set usage.fableProbe true    # opt in: also their Fable weekly limit, via a 1-token Fable request
 cswap config set usage.requestLog true    # opt in: log one line per usage request (slot, token tag, request id, cf-ray)
+cswap config set profiles.peers ~/.claude,~/.claude-2  # profiles open at once: never switch both onto one account
 cswap config unset autoswitch.threshold   # back to the default
 cswap config path                         # where settings.json lives
 ```
